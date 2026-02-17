@@ -80,6 +80,10 @@ use crate::globals::H5FD_MPIO;
 use crate::globals::{
     H5FD_CORE, H5FD_FAMILY, H5FD_LOG, H5FD_MULTI, H5FD_SEC2, H5FD_STDIO, H5P_FILE_ACCESS,
 };
+
+#[cfg(any(all(feature = "1.10.7", not(feature = "1.12.0")), feature = "1.12.1"))]
+use hdf5_sys::h5p::H5Pget_file_locking;
+
 use crate::internal_prelude::*;
 
 /// File access properties.
@@ -135,6 +139,10 @@ impl Debug for FileAccess {
         #[cfg(all(feature = "1.10.0", feature = "have-parallel"))]
         formatter.field("all_coll_metadata_ops", &self.all_coll_metadata_ops());
         #[cfg(all(feature = "1.10.0", feature = "have-parallel"))]
+
+        #[cfg(any(all(feature = "1.10.7", not(feature = "1.12.0")), feature = "1.12.1"))]
+        formatter.field("locking_file", &self.locking_file());
+
         formatter.field("coll_metadata_write", &self.coll_metadata_write());
         formatter.field("mdc_config", &self.mdc_config());
         formatter.field("driver", &self.driver());
@@ -1138,6 +1146,8 @@ pub struct FileAccessBuilder {
     small_data_block_size: Option<u64>,
     #[cfg(feature = "1.10.2")]
     libver_bounds: Option<LibVerBounds>,
+    #[cfg(any(all(feature = "1.10.7", not(feature = "1.12.0")), feature = "1.12.1"))]
+    locking_file: Option<bool>,
 }
 
 impl FileAccessBuilder {
@@ -1194,6 +1204,12 @@ impl FileAccessBuilder {
                 builder.write_tracking(drv.write_tracking);
             }
         }
+
+        #[cfg(any(all(feature = "1.10.7", not(feature = "1.12.0")), feature = "1.12.1"))]
+        {
+            builder.locking_file(plist.locking_file()?);
+        }
+
         Ok(builder)
     }
 
@@ -1300,6 +1316,12 @@ impl FileAccessBuilder {
     #[cfg(all(feature = "1.10.0", feature = "have-parallel"))]
     pub fn coll_metadata_write(&mut self, is_collective: bool) -> &mut Self {
         self.coll_metadata_write = Some(is_collective);
+        self
+    }
+
+    /// Sets whether reference locking file is enabled.
+    pub fn locking_file(&mut self, lock_file: bool) -> &mut Self {
+        self.locking_file = Some(lock_file);
         self
     }
 
@@ -1693,6 +1715,14 @@ impl FileAccessBuilder {
             let v = v.clone().into();
             h5try!(H5Pset_mdc_config(id, addr_of!(v)));
         }
+
+        #[cfg(any(all(feature = "1.10.7", not(feature = "1.12.0")), feature = "1.12.1"))]
+        {
+            if let Some(v) = self.locking_file {
+                use hdf5_sys::h5p::H5Pset_file_locking;
+                h5try!(H5Pset_file_locking(id, v as _, false as _));
+            }
+        }
         Ok(())
     }
 
@@ -2065,6 +2095,15 @@ impl FileAccess {
     /// Returns `true` if reference garbage collection is enabled.
     pub fn gc_references(&self) -> bool {
         self.get_gc_references().unwrap_or(false)
+    }
+
+    #[cfg(any(all(feature = "1.10.7", not(feature = "1.12.0")), feature = "1.12.1"))]
+    /// Returns `true` if locking file is enable
+    pub fn locking_file(&self) -> Result<bool> {
+        let mut false_flag = false;
+        let false_flag_ptr = &mut false_flag as *mut bool as *mut u8;
+        let v = h5try!(H5Pget_file_locking(self.id(), false_flag_ptr, false_flag_ptr));
+        Ok(v > 0)
     }
 
     #[doc(hidden)]

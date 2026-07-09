@@ -1,15 +1,6 @@
 name: CI
 
-on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
-  schedule:
-    - cron: '0 18 * * *'
-
+on: [push, pull_request]
 # Ensure this workflow gets cancelled if a newer commit has been pushed on the same branch (unless it's the default branch)
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
